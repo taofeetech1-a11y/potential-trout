@@ -7,7 +7,7 @@ import { Check, X, Plus, Trash2, Pencil, ListChecks, CalendarDays, SlidersHorizo
    accent-done: forest green · accent-notdone: muted clay
 --------------------------------------------------------- */
 const T = {
-  bg: "#F2F4EE",
+  bg: "#F4F7F0",
   surface: "#FFFFFF",
   border: "#DEE4D8",
   ink: "#1F2A22",
@@ -85,25 +85,25 @@ async function loadStorage() {
   let habits = [];
   let records = {};
   try {
-    const h = await window.storage.get("habits", false);
-    if (h && h.value) habits = JSON.parse(h.value);
+    const storedHabits = window.localStorage.getItem("habits");
+    if (storedHabits) habits = JSON.parse(storedHabits);
   } catch (e) {}
   try {
-    const r = await window.storage.get("records", false);
-    if (r && r.value) records = JSON.parse(r.value);
+    const storedRecords = window.localStorage.getItem("records");
+    if (storedRecords) records = JSON.parse(storedRecords);
   } catch (e) {}
   return { habits, records };
 }
 
 async function persistHabits(habits) {
   try {
-    await window.storage.set("habits", JSON.stringify(habits), false);
+    window.localStorage.setItem("habits", JSON.stringify(habits));
   } catch (e) {}
 }
 
 async function persistRecords(records) {
   try {
-    await window.storage.set("records", JSON.stringify(records), false);
+    window.localStorage.setItem("records", JSON.stringify(records));
   } catch (e) {}
 }
 
@@ -819,7 +819,7 @@ function TabBar({ screen, setScreen }) {
 /* ---------------------------------------------------------
    App
 --------------------------------------------------------- */
-export default function App() {
+export default function Habit() {
   const [loading, setLoading] = useState(true);
   const [habits, setHabits] = useState([]);
   const [records, setRecords] = useState({});
