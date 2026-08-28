@@ -1,9 +1,24 @@
 import { expect, test } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 
-test('renders learn react link', () => {
+test('shows onboarding when no habits have been saved', async () => {
+  localStorage.clear();
   render(<App />);
-  const linkElement = screen.getByText(/learn react/i);
-  expect(linkElement).toBeDefined();
+
+  await waitFor(() => {
+    expect(screen.getByText(/what do you want/i)).toBeDefined();
+  });
+});
+
+test('opens the dashboard when saved habits exist', async () => {
+  localStorage.setItem('habits', JSON.stringify([{ id: 'water', name: 'Drink water' }]));
+  localStorage.setItem('records', JSON.stringify({}));
+
+  render(<App />);
+
+  await waitFor(() => {
+    expect(screen.getByText('Drink water')).toBeDefined();
+    expect(screen.getByText(/done today/i)).toBeDefined();
+  });
 });
