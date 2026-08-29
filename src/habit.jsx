@@ -78,6 +78,26 @@ function lastNDates(n, endKey = todayKey()) {
   return out;
 }
 
+function getHabitStreak(records, habitId, endKey = todayKey()) {
+  let cursor = keyToDate(endKey);
+  let streak = 0;
+
+  while (true) {
+    const key = dateKey(cursor);
+    const value = records[key]?.[habitId] ?? null;
+
+    if (value === true) {
+      streak += 1;
+      cursor.setDate(cursor.getDate() - 1);
+      continue;
+    }
+
+    break;
+  }
+
+  return streak;
+}
+
 /* ---------------------------------------------------------
    Storage
 --------------------------------------------------------- */
@@ -231,7 +251,7 @@ function StatusControl({ value, onChange }) {
 /* ---------------------------------------------------------
    Onboarding
 --------------------------------------------------------- */
-function Onboarding({ onFinish }) {
+function Onboarding({ onFinish, onRestore }) {
   const [draft, setDraft] = useState([]);
   const [text, setText] = useState("");
 
@@ -241,6 +261,32 @@ function Onboarding({ onFinish }) {
     if (draft.some((d) => d.name.toLowerCase() === trimmed.toLowerCase())) return;
     setDraft((d) => [...d, { id: uid(), name: trimmed }]);
     setText("");
+  };
+
+  const restoreBackup = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const raw = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("Failed to read backup file"));
+        reader.readAsText(file);
+      });
+
+      const parsed = JSON.parse(raw);
+      const nextHabits = Array.isArray(parsed.habits) ? parsed.habits : [];
+      const nextRecords = parsed.records && typeof parsed.records === "object" ? parsed.records : {};
+      if (nextHabits.length === 0 && Object.keys(nextRecords).length === 0) {
+        throw new Error("empty backup");
+      }
+      onRestore(nextHabits, nextRecords);
+    } catch (e) {
+      alert("That backup file is not valid.");
+    } finally {
+      event.target.value = "";
+    }
   };
 
   return (
@@ -356,24 +402,100 @@ function Onboarding({ onFinish }) {
         ))}
       </div>
 
-      <button
-        disabled={draft.length === 0}
-        onClick={() => onFinish(draft)}
-        style={{
-          marginTop: 14,
-          padding: "16px",
-          borderRadius: 14,
-          border: "none",
-          background: draft.length === 0 ? T.border : T.ink,
-          color: draft.length === 0 ? T.inkFaint : "#fff",
-          fontFamily: "Manrope, sans-serif",
-          fontSize: 16,
-          fontWeight: 800,
-          cursor: draft.length === 0 ? "default" : "pointer",
-        }}
-      >
-        Start tracking{draft.length > 0 ? ` (${draft.length})` : ""}
-      </button>
+      <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+        <button
+          disabled={draft.length === 0}
+          onClick={() => onFinish(draft)}
+          style={{
+            flex: 1,
+            padding: "16px",
+            borderRadius: 14,
+            border: "none",
+            background: draft.length === 0 ? T.border : T.ink,
+            color: draft.length === 0 ? T.inkFaint : "#fff",
+            fontFamily: "Manrope, sans-serif",
+            fontSize: 16,
+            fontWeight: 800,
+            cursor: draft.length === 0 ? "default" : "pointer",
+          }}
+        >
+          Start tracking{draft.length > 0 ? ` (${draft.length})` : ""}
+        </button>
+      </div>
+
+      <div style={{ marginTop: 14 }}>
+        <label
+          htmlFor="onboarding-restore-backup"
+          style={{
+            display: "block",
+            width: "100%",
+            textAlign: "center",
+            border: `1.5px solid ${T.border}`,
+            borderRadius: 12,
+            padding: "12px 14px",
+            background: T.surface,
+            color: T.ink,
+            fontFamily: "Manrope, sans-serif",
+            fontSize: 14,
+            fontWeight: 800,
+            cursor: "pointer",
+          }}
+        >
+          Restore backup
+        </label>
+        <input
+          id="onboarding-restore-backup"
+          aria-label="Restore backup"
+          type="file"
+          accept=".json,application/json"
+          onChange={restoreBackup}
+          style={{ display: "none" }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function SummaryCard({ habits, records }) {
+  const tKey = todayKey();
+  const todayStatus = records[tKey] || {};
+  const doneCount = habits.filter((h) => todayStatus[h.id] === true).length;
+  const streak = habits.length ? Math.max(0, ...habits.map((h) => getHabitStreak(records, h.id))) : 0;
+
+  return (
+    <div
+      style={{
+        background: T.doneSoft,
+        border: `1.5px solid ${T.border}`,
+        borderRadius: 16,
+        padding: "16px 16px 14px",
+        marginBottom: 22,
+      }}
+    >
+      <div style={{ fontFamily: "Manrope, sans-serif", fontSize: 11, fontWeight: 800, letterSpacing: 1.2, color: T.done, textTransform: "uppercase" }}>
+        Summary
+      </div>
+      <div style={{ marginTop: 8, fontFamily: "Manrope, sans-serif", fontSize: 18, fontWeight: 800, color: T.ink }}>
+        {doneCount} of {habits.length} habits done
+      </div>
+      <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <div
+          style={{
+            display: "inline-flex",
+            background: T.surface,
+            borderRadius: 999,
+            padding: "7px 10px",
+            border: `1.5px solid ${T.border}`,
+            fontFamily: "Manrope, sans-serif",
+            fontSize: 12,
+            fontWeight: 800,
+            color: T.ink,
+          }}
+        >
+          <span style={{ color: T.inkMuted, marginRight: 6 }}>Current streak</span>
+          {streak} day{streak === 1 ? "" : "s"}
+        </div>
+      </div>
     </div>
   );
 }
@@ -394,6 +516,7 @@ function TodayScreen({ habits, records, setStatus }) {
         {displayDate(tKey)}
       </h1>
 
+      <SummaryCard habits={habits} records={records} />
       <TodayRing habits={habits} todayStatus={todayStatus} />
 
       <div style={{ marginTop: 30, display: "flex", flexDirection: "column", gap: 10 }}>
@@ -581,11 +704,27 @@ function Legend({ color, label, dashed }) {
 /* ---------------------------------------------------------
    Manage screen
 --------------------------------------------------------- */
-function ManageScreen({ habits, addHabit, renameHabit, deleteHabit }) {
+function ManageScreen({ habits, addHabit, renameHabit, deleteHabit, records, restoreData }) {
   const [text, setText] = useState("");
   const [editingId, setEditingId] = useState(null);
   const [editText, setEditText] = useState("");
   const [armedDelete, setArmedDelete] = useState(null);
+  const [reminderEnabled, setReminderEnabled] = useState(() => {
+    try {
+      const raw = window.localStorage.getItem("habit-reminder");
+      return raw ? JSON.parse(raw).enabled === true : false;
+    } catch (e) {
+      return false;
+    }
+  });
+  const [reminderTime, setReminderTime] = useState(() => {
+    try {
+      const raw = window.localStorage.getItem("habit-reminder");
+      return raw ? JSON.parse(raw).time || "21:00" : "21:00";
+    } catch (e) {
+      return "21:00";
+    }
+  });
 
   const submitAdd = (e) => {
     e.preventDefault();
@@ -606,6 +745,56 @@ function ManageScreen({ habits, addHabit, renameHabit, deleteHabit }) {
     setEditingId(null);
   };
 
+  const exportBackup = () => {
+    const payload = { habits, records };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "habit-backup.json";
+    anchor.click();
+    URL.revokeObjectURL(url);
+    alert("Backup exported.");
+  };
+
+  const restoreBackup = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const raw = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("Failed to read backup file"));
+        reader.readAsText(file);
+      });
+
+      const parsed = JSON.parse(raw);
+      const nextHabits = Array.isArray(parsed.habits) ? parsed.habits : [];
+      const nextRecords = parsed.records && typeof parsed.records === "object" ? parsed.records : {};
+      restoreData(nextHabits, nextRecords);
+      alert("Backup restored.");
+    } catch (e) {
+      alert("That backup file is not valid.");
+    } finally {
+      event.target.value = "";
+    }
+  };
+
+  const toggleReminder = () => {
+    const nextEnabled = !reminderEnabled;
+    setReminderEnabled(nextEnabled);
+    const payload = { enabled: nextEnabled, time: reminderTime };
+    window.localStorage.setItem("habit-reminder", JSON.stringify(payload));
+  };
+
+  const updateReminderTime = (event) => {
+    const nextTime = event.target.value;
+    setReminderTime(nextTime);
+    const payload = { enabled: reminderEnabled, time: nextTime };
+    window.localStorage.setItem("habit-reminder", JSON.stringify(payload));
+  };
+
   return (
     <div style={{ padding: "28px 20px 100px" }}>
       <div style={{ marginBottom: 4, fontFamily: "Manrope, sans-serif", fontSize: 12, fontWeight: 800, letterSpacing: 1.5, color: T.gold, textTransform: "uppercase" }}>
@@ -615,7 +804,7 @@ function ManageScreen({ habits, addHabit, renameHabit, deleteHabit }) {
         Your habits
       </h1>
 
-      <form onSubmit={submitAdd} style={{ display: "flex", gap: 8, marginBottom: 20 }}>
+      <form onSubmit={submitAdd} style={{ display: "flex", gap: 8, marginBottom: 18 }}>
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -649,6 +838,157 @@ function ManageScreen({ habits, addHabit, renameHabit, deleteHabit }) {
           <Plus size={20} />
         </button>
       </form>
+
+      <div style={{ marginBottom: 18 }}>
+        <div style={{ fontFamily: "Manrope, sans-serif", fontSize: 12, fontWeight: 800, color: T.inkFaint, marginBottom: 8, textTransform: "uppercase", letterSpacing: 0.8 }}>
+          Quick add
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          {SUGGESTIONS.slice(0, 6).map((s) => (
+            <button
+              key={s}
+              onClick={() => addHabit(s)}
+              style={{
+                padding: "8px 12px",
+                borderRadius: 999,
+                border: `1.5px solid ${T.border}`,
+                background: T.surface,
+                color: T.ink,
+                fontFamily: "Manrope, sans-serif",
+                fontSize: 12.5,
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div style={{ display: "flex", gap: 8, marginBottom: 18 }}>
+        <button
+          type="button"
+          onClick={exportBackup}
+          style={{
+            flex: 1,
+            border: `1.5px solid ${T.border}`,
+            borderRadius: 12,
+            padding: "11px 14px",
+            background: T.surface,
+            color: T.ink,
+            fontFamily: "Manrope, sans-serif",
+            fontSize: 14,
+            fontWeight: 800,
+            cursor: "pointer",
+          }}
+        >
+          Export backup
+        </button>
+
+        <label
+          htmlFor="restore-backup-input"
+          style={{
+            flex: 1,
+            border: `1.5px solid ${T.border}`,
+            borderRadius: 12,
+            padding: "11px 14px",
+            background: T.surface,
+            color: T.ink,
+            fontFamily: "Manrope, sans-serif",
+            fontSize: 14,
+            fontWeight: 800,
+            cursor: "pointer",
+            textAlign: "center",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          Restore backup
+        </label>
+        <input
+          id="restore-backup-input"
+          aria-label="Restore backup"
+          type="file"
+          accept=".json,application/json"
+          onChange={restoreBackup}
+          style={{ display: "none" }}
+        />
+      </div>
+
+      <div
+        style={{
+          background: T.surface,
+          border: `1.5px solid ${T.border}`,
+          borderRadius: 14,
+          padding: 14,
+          marginBottom: 18,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+          <div>
+            <div style={{ fontFamily: "Manrope, sans-serif", fontSize: 11, fontWeight: 800, letterSpacing: 1.1, color: T.inkFaint, textTransform: "uppercase" }}>
+              Reminder
+            </div>
+            <div style={{ fontFamily: "Manrope, sans-serif", fontSize: 15, fontWeight: 700, color: T.ink, marginTop: 4 }}>
+              Daily check-in
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Enable reminder"
+            onClick={toggleReminder}
+            style={{
+              width: 52,
+              height: 30,
+              borderRadius: 999,
+              border: "none",
+              background: reminderEnabled ? T.done : T.border,
+              position: "relative",
+              cursor: "pointer",
+            }}
+          >
+            <span
+              style={{
+                position: "absolute",
+                left: reminderEnabled ? 26 : 4,
+                top: 4,
+                width: 22,
+                height: 22,
+                borderRadius: "50%",
+                background: "#fff",
+                transition: "left 0.2s ease",
+                boxShadow: "0 1px 4px rgba(0,0,0,0.12)",
+              }}
+            />
+          </button>
+        </div>
+
+        {reminderEnabled && (
+          <div style={{ marginTop: 12 }}>
+            <label style={{ display: "block", marginBottom: 6, fontFamily: "Manrope, sans-serif", fontSize: 12, fontWeight: 700, color: T.inkMuted }} htmlFor="reminder-time">
+              Reminder time
+            </label>
+            <input
+              id="reminder-time"
+              type="time"
+              value={reminderTime}
+              onChange={updateReminderTime}
+              style={{
+                width: "100%",
+                border: `1.5px solid ${T.border}`,
+                borderRadius: 10,
+                padding: "10px 12px",
+                fontFamily: "Manrope, sans-serif",
+                fontSize: 14,
+                color: T.ink,
+                background: T.surface,
+              }}
+            />
+          </div>
+        )}
+      </div>
 
       {habits.length === 0 ? (
         <EmptyState text="No habits yet. Add your first one above." />
@@ -880,6 +1220,13 @@ export default function Habit() {
     });
   }, []);
 
+  const restoreData = useCallback((nextHabits, nextRecords) => {
+    setHabits(nextHabits);
+    setRecords(nextRecords);
+    persistHabits(nextHabits);
+    persistRecords(nextRecords);
+  }, []);
+
   const containerStyle = {
     maxWidth: 440,
     margin: "0 auto",
@@ -897,13 +1244,13 @@ export default function Habit() {
           <span style={{ fontFamily: "Manrope, sans-serif", fontSize: 13 }}>Loading…</span>
         </div>
       ) : habits.length === 0 && screen !== "manage" ? (
-        <Onboarding onFinish={finishOnboarding} />
+        <Onboarding onFinish={finishOnboarding} onRestore={restoreData} />
       ) : (
         <>
           {screen === "today" && <TodayScreen habits={habits} records={records} setStatus={setStatus} />}
           {screen === "history" && <HistoryScreen habits={habits} records={records} />}
           {screen === "manage" && (
-            <ManageScreen habits={habits} addHabit={addHabit} renameHabit={renameHabit} deleteHabit={deleteHabit} />
+            <ManageScreen habits={habits} records={records} addHabit={addHabit} renameHabit={renameHabit} deleteHabit={deleteHabit} restoreData={restoreData} />
           )}
           <TabBar screen={screen} setScreen={setScreen} />
         </>
